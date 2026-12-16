@@ -5,7 +5,8 @@ const LS = {
   addons: 'sd.addons',
   library: 'sd.library',
   progress: 'sd.progress',
-  openExternal: 'sd.openExternal'
+  openExternal: 'sd.openExternal',
+  serverUrl: 'sd.serverUrl'
 };
 
 const state = {
@@ -13,6 +14,8 @@ const state = {
   library: [],
   progress: {},
   openExternal: 'builtin',
+  serverUrl: '',
+  serverOnline: false,
   view: 'home',
   history: [],
   currentMeta: null,
@@ -31,6 +34,34 @@ function load() {
   try { state.library = JSON.parse(localStorage.getItem(LS.library) || '[]'); } catch { state.library = []; }
   try { state.progress = JSON.parse(localStorage.getItem(LS.progress) || '{}'); } catch { state.progress = {}; }
   state.openExternal = localStorage.getItem(LS.openExternal) || 'builtin';
+  state.serverUrl = (localStorage.getItem(LS.serverUrl) || '').replace(/\/+$/, '');
+}
+
+/* Probe the PC server. When the app is served by the server itself, the
+   origin is the server; otherwise use the saved LAN URL. */
+async function detectServer() {
+  const candidates = [];
+  if (state.serverUrl) candidates.push(state.serverUrl);
+  if (location.protocol === 'http:' || location.protocol === 'https:') candidates.push(location.origin);
+  for (const base of candidates) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 2500);
+      const r = await fetch(base + '/api/health', { signal: ctrl.signal });
+      clearTimeout(t);
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.ok) {
+          state.serverUrl = base;
+          state.serverOnline = true;
+          localStorage.setItem(LS.serverUrl, base);
+          return true;
+        }
+      }
+    } catch {}
+  }
+  state.serverOnline = false;
+  return false;
 }
 function saveOpenExternal(v) { state.openExternal = v; localStorage.setItem(LS.openExternal, v); }
 function saveAddons() { localStorage.setItem(LS.addons, JSON.stringify(state.addons)); }
@@ -326,7 +357,10 @@ function classifyStream(s) {
     if (/\.(mkv|avi|wmv|flv|ts)(\?|$)/.test(path)) return { level: 'maybe', label: 'May need server', why: 'container may not decode on iOS' };
     return { level: 'direct', label: 'Plays directly', why: 'direct URL' };
   }
-  if (hasHash) return { level: 'server', label: 'Needs server', why: 'torrent / infoHash — Safari cannot stream it' };
+  if (hasHash) {
+    if (state.serverOnline) return { level: 'server', label: 'Plays via PC server', why: 'torrent / infoHash — streamed by your PC' };
+    return { level: 'server', label: 'Needs server', why: 'torrent / infoHash — Safari cannot stream it' };
+  }
   if (ext) return { level: 'external', label: 'Opens externally', why: 'external link' };
   return { level: 'server', label: 'Needs server', why: 'no direct URL' };
 }
@@ -392,13 +426,39 @@ function openInOutplayer(url) {
   window.location.href = 'outplayer://' + url;
 }
 
-function playStream(stream) {
+async function playStream(stream) {
   const c = classifyStream(stream);
   const url = stream.url || stream.externalUrl || '';
+
+  // Torrent source: ask the PC server to turn the infoHash into a stream URL.
+  if (c.level === 'server' && (stream.infoHash || stream.info_hash)) {
+    if (!state.serverOnline) {
+      toast('Needs the PC server — start it, then reload');
+      return;
+    }
+    const ih = stream.infoHash || stream.info_hash;
+    toast('Asking PC server for the torrent…');
+    try {
+      const r = await fetch(state.serverUrl + '/api/stream/' + encodeURIComponent(ih) +
+        (stream.fileIdx !== undefined ? '/' + stream.fileIdx : ''));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      const streamUrl = state.serverUrl + j.url;
+      startPlayback(streamUrl, (stream.title || stream.name || j.name || '') + ' · PC server');
+    } catch (e) {
+      toast('Server could not start that torrent: ' + e.message);
+    }
+    return;
+  }
+
   if (c.level === 'server' || !url) {
     toast('Needs a server to resolve — cannot play directly on iOS');
     return;
   }
+  startPlayback(url, (stream.title || stream.name || '') + ' — ' + (stream._addon || '') + ' · ' + c.label);
+}
+
+function startPlayback(url, label) {
   // Outplayer (and VLC) can take an http(s) URL by scheme. Hand off when the
   // user prefers it; otherwise play in the built-in <video>.
   if (state.openExternal === 'outplayer' && /^https?:\/\//i.test(url)) {
@@ -406,7 +466,7 @@ function playStream(stream) {
     return;
   }
   const video = $('#video');
-  $('#playerInfo').textContent = (stream.title || stream.name || '') + ' — ' + (stream._addon || '') + ' · ' + c.label;
+  $('#playerInfo').textContent = label;
   $('#player').classList.remove('hidden');
   video.src = url;
   video.play().catch(() => {});
@@ -501,6 +561,12 @@ function renderAddons() {
   }).join('');
 
   view.innerHTML = `
+    <div class="section-title">PC server</div>
+    <div class="server-status ${state.serverOnline ? 'online' : 'offline'}">
+      ${state.serverOnline
+        ? `Connected${state.serverUrl ? ' · ' + esc(state.serverUrl) : ''}`
+        : 'Not connected — torrent rows stay red until the server is running'}
+    </div>
     <div class="section-title">Player</div>
     <div class="player-choice">
       <button class="player-opt ${state.openExternal === 'builtin' ? 'active' : ''}" data-player="builtin">Built-in player</button>
@@ -579,6 +645,11 @@ function boot() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+
+  detectServer().then(ok => {
+    if (ok) toast('PC server connected');
+    if (state.view === 'addons') renderAddons();
+  });
 }
 
 boot();

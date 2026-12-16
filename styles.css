@@ -111,6 +111,10 @@ body{padding-bottom:calc(64px + var(--safe-b))}
 }
 .stream:active{border-color:var(--accent)}
 .stream b{display:block;font-size:13px;font-weight:600;margin-bottom:3px}
+.server-status{margin:0 14px 6px;padding:10px 12px;border-radius:11px;font-size:12px;
+  border:1px solid var(--line);background:var(--card);color:var(--dim);line-height:1.4}
+.server-status.online{border-color:rgba(74,222,128,.4);color:#4ade80;background:rgba(74,222,128,.08)}
+.server-status.offline{border-color:rgba(248,113,113,.35);color:#f87171;background:rgba(248,113,113,.06)}
 .player-choice{display:flex;gap:8px;padding:0 14px 6px}
 .player-opt{flex:1;padding:11px;border-radius:11px;border:1px solid var(--line);
   background:var(--card);color:var(--dim);font-size:12.5px;font-weight:600;cursor:pointer}
