@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="StreamDeck">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<title>StreamDeck</title>
+</head>
+<body>
+
+<header id="topbar">
+  <button id="backBtn" class="icon-btn hidden" aria-label="Back">&#8592;</button>
+  <h1 id="pageTitle">StreamDeck</h1>
+  <button id="searchBtn" class="icon-btn" aria-label="Search">&#128269;</button>
+</header>
+
+<main id="view"></main>
+
+<nav id="tabbar">
+  <button data-tab="home" class="tab active"><span>&#127916;</span><em>Home</em></button>
+  <button data-tab="search" class="tab"><span>&#128269;</span><em>Search</em></button>
+  <button data-tab="library" class="tab"><span>&#9733;</span><em>Library</em></button>
+  <button data-tab="addons" class="tab"><span>&#129513;</span><em>Addons</em></button>
+</nav>
+
+<div id="player" class="hidden">
+  <video id="video" playsinline controls webkit-playsinline></video>
+  <button id="closePlayer" class="icon-btn" aria-label="Close">&#10005;</button>
+  <div id="playerInfo"></div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
