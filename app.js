@@ -53,7 +53,7 @@ function normalizeBase(url) {
   return String(url || '').trim().replace(/\/+$/, '');
 }
 
-async function jget(url, timeoutMs = 15000) {
+async function jget(url, timeoutMs = 30000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -70,7 +70,8 @@ async function jget(url, timeoutMs = 15000) {
 function addonBase(addon) { return normalizeBase(addon.transportUrl || addon.base); }
 
 async function fetchManifest(base) {
-  const m = await jget(base + '/manifest.json');
+  // some addons (Torrentio) are slow to answer; give them room
+  const m = await jget(base + '/manifest.json', 45000);
   if (!m || !m.id || !m.name) throw new Error('Not a valid addon manifest');
   return m;
 }
@@ -338,21 +339,47 @@ async function openStreams(type, id) {
       No installed addon returned a source for this item. Add a stream addon in the Addons tab.</div>`;
     return;
   }
+  // Playable sources first, then the rest. Torrentio can return 500 rows;
+  // render a capped list and let the user expand it.
+  const RANK = { direct: 0, maybe: 1, external: 2, server: 3 };
+  const sorted = streams
+    .map((s, i) => ({ s, i, c: classifyStream(s) }))
+    .sort((a, b) => RANK[a.c.level] - RANK[b.c.level] || a.i - b.i);
+  const CAP = 40;
+  const shown = sorted.slice(0, CAP);
+  const playable = sorted.filter(x => x.c.level === 'direct' || x.c.level === 'maybe').length;
+
+  const renderOne = ({ s, i, c }) => {
+    const title = s.title || s.name || s.description || 'Source';
+    const desc = s.description || s.name || '';
+    return `<button class="stream" data-stream="${i}">
+      <b>${esc(title)}</b>
+      <span class="stream-badge ${c.level}">${esc(c.label)}</span>
+      <small>${esc(desc)}</small>
+    </button>`;
+  };
+
   view.innerHTML = `<div style="padding:0 14px">
-    ${streams.map((s, i) => {
-      const title = s.title || s.name || s.description || 'Source';
-      const desc = s.description || s.name || '';
-      const c = classifyStream(s);
-      return `<button class="stream" data-stream="${i}">
-        <b>${esc(title)}</b>
-        <span class="stream-badge ${c.level}">${esc(c.label)}</span>
-        <small>${esc(desc)}</small>
-      </button>`;
-    }).join('')}
+    <div class="stream-summary">${streams.length} sources · ${playable} playable without a server</div>
+    <div id="streamList">${shown.map(renderOne).join('')}</div>
+    ${sorted.length > CAP ? `<button class="btn secondary" id="showAllStreams" style="margin:4px 0 14px">Show all ${sorted.length}</button>` : ''}
   </div>`;
-  view.querySelectorAll('[data-stream]').forEach(el => {
-    el.onclick = () => playStream(streams[Number(el.dataset.stream)]);
-  });
+
+  const wire = () => {
+    view.querySelectorAll('[data-stream]').forEach(el => {
+      el.onclick = () => playStream(streams[Number(el.dataset.stream)]);
+    });
+  };
+  wire();
+
+  const more = $('#showAllStreams');
+  if (more) {
+    more.onclick = () => {
+      $('#streamList').innerHTML = sorted.map(renderOne).join('');
+      more.remove();
+      wire();
+    };
+  }
 }
 
 /* ---------- playback ---------- */
