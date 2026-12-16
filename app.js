@@ -4,13 +4,15 @@
 const LS = {
   addons: 'sd.addons',
   library: 'sd.library',
-  progress: 'sd.progress'
+  progress: 'sd.progress',
+  openExternal: 'sd.openExternal'
 };
 
 const state = {
   addons: [],
   library: [],
   progress: {},
+  openExternal: 'builtin',
   view: 'home',
   history: [],
   currentMeta: null,
@@ -28,7 +30,9 @@ function load() {
   try { state.addons = JSON.parse(localStorage.getItem(LS.addons) || '[]'); } catch { state.addons = []; }
   try { state.library = JSON.parse(localStorage.getItem(LS.library) || '[]'); } catch { state.library = []; }
   try { state.progress = JSON.parse(localStorage.getItem(LS.progress) || '{}'); } catch { state.progress = {}; }
+  state.openExternal = localStorage.getItem(LS.openExternal) || 'builtin';
 }
+function saveOpenExternal(v) { state.openExternal = v; localStorage.setItem(LS.openExternal, v); }
 function saveAddons() { localStorage.setItem(LS.addons, JSON.stringify(state.addons)); }
 function saveLibrary() { localStorage.setItem(LS.library, JSON.stringify(state.library)); }
 function saveProgress() { localStorage.setItem(LS.progress, JSON.stringify(state.progress)); }
@@ -384,11 +388,21 @@ async function openStreams(type, id) {
 
 /* ---------- playback ---------- */
 
+function openInOutplayer(url) {
+  window.location.href = 'outplayer://' + url;
+}
+
 function playStream(stream) {
   const c = classifyStream(stream);
   const url = stream.url || stream.externalUrl || '';
   if (c.level === 'server' || !url) {
     toast('Needs a server to resolve — cannot play directly on iOS');
+    return;
+  }
+  // Outplayer (and VLC) can take an http(s) URL by scheme. Hand off when the
+  // user prefers it; otherwise play in the built-in <video>.
+  if (state.openExternal === 'outplayer' && /^https?:\/\//i.test(url)) {
+    openInOutplayer(url);
     return;
   }
   const video = $('#video');
@@ -487,6 +501,11 @@ function renderAddons() {
   }).join('');
 
   view.innerHTML = `
+    <div class="section-title">Player</div>
+    <div class="player-choice">
+      <button class="player-opt ${state.openExternal === 'builtin' ? 'active' : ''}" data-player="builtin">Built-in player</button>
+      <button class="player-opt ${state.openExternal === 'outplayer' ? 'active' : ''}" data-player="outplayer">Open in Outplayer</button>
+    </div>
     <div class="section-title">Install an addon</div>
     <div class="input-row">
       <input id="addonUrl" type="url" placeholder="https://addon.example.com/manifest.json" autocomplete="off">
@@ -494,6 +513,10 @@ function renderAddons() {
     </div>
     <div class="section-title">Installed (${state.addons.length})</div>
     ${list || `<div class="empty">No addons installed yet.</div>`}`;
+
+  view.querySelectorAll('[data-player]').forEach(b => {
+    b.onclick = () => { saveOpenExternal(b.dataset.player); renderAddons(); toast('Player: ' + (b.dataset.player === 'outplayer' ? 'Outplayer' : 'Built-in')); };
+  });
 
   $('#addonAdd').onclick = async () => {
     let url = $('#addonUrl').value.trim();
